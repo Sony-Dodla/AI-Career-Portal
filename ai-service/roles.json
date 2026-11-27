@@ -1,0 +1,69 @@
+{
+    "Data Analyst": {
+        "description": "Analyze data using Python SQL Excel Pandas statistics Power BI and visualization tools.",
+        "skills": [
+            "python",
+            "sql",
+            "excel",
+            "pandas",
+            "numpy",
+            "statistics",
+            "power bi",
+            "tableau"
+        ]
+    },
+
+    "AI Engineer": {
+        "description": "Build artificial intelligence and machine learning systems using Python machine learning deep learning NLP TensorFlow and PyTorch.",
+        "skills": [
+            "python",
+            "machine learning",
+            "deep learning",
+            "nlp",
+            "tensorflow",
+            "pytorch",
+            "scikit-learn"
+        ]
+    },
+
+    "Software Developer": {
+        "description": "Develop software applications using programming languages Java Python JavaScript React Node.js MongoDB Git and web technologies.",
+        "skills": [
+            "python",
+            "java",
+            "javascript",
+            "react",
+            "node.js",
+            "express",
+            "mongodb",
+            "git"
+        ]
+    },
+
+    "Data Scientist": {
+        "description": "Use Python SQL statistics machine learning Pandas NumPy and data science techniques to solve business problems.",
+        "skills": [
+            "python",
+            "sql",
+            "pandas",
+            "numpy",
+            "statistics",
+            "machine learning",
+            "scikit-learn"
+        ]
+    },
+
+    "Web Developer": {
+        "description": "Build modern web applications using HTML CSS JavaScript React Node.js Express MongoDB and Git.",
+        "skills": [
+            "html",
+            "css",
+            "javascript",
+            "react",
+            "node.js",
+            "express",
+            "mongodb",
+            "git"
+        ]
+    }
+}
