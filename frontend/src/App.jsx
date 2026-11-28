@@ -8,6 +8,26 @@ import {
 import "./App.css";
 
 const API = "https://ai-career-portal-backend.onrender.com/api";
+
+// Retry temporary Render cold-start, network, and rate-limit failures.
+// Each request can wait up to 90 seconds for a free service to wake up.
+async function getWithRetry(url, config = {}, retries = 3) {
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    try {
+      return await axios.get(url, { ...config, timeout: 90000 });
+    } catch (error) {
+      const retryable =
+        !error.response ||
+        error.response.status >= 500 ||
+        error.response.status === 429;
+
+      if (!retryable || attempt === retries) throw error;
+
+      const delays = [3000, 7000, 12000];
+      await new Promise(resolve => setTimeout(resolve, delays[attempt]));
+    }
+  }
+}
 const HR = [
   "Tell me about yourself.",
   "Why do you want to join our company?",
@@ -43,6 +63,8 @@ export default function App() {
   const [interviewHistory, setInterviewHistory] = useState([]);
   const [learningProgress, setLearningProgress] = useState([]);
   const [catalog, setCatalog] = useState([]);
+  const [catalogLoading, setCatalogLoading] = useState(false);
+  const [catalogError, setCatalogError] = useState("");
   const [skill, setSkill] = useState("python");
   const [quizAnswers, setQuizAnswers] = useState({});
   const [quizResult, setQuizResult] = useState(null);
@@ -58,10 +80,16 @@ export default function App() {
   }, [token]);
 
   async function loadCatalog() {
+    setCatalogLoading(true);
+    setCatalogError("");
     try {
-      const r = await axios.get(`${API}/learning/catalog`);
+      const r = await getWithRetry(`${API}/learning/catalog`, { headers });
       setCatalog(r.data.skills || []);
-    } catch (e) { setError(messageOf(e, "Could not load learning catalog")); }
+    } catch (e) {
+      setCatalogError(messageOf(e, "Could not load the learning catalog. Please try again."));
+    } finally {
+      setCatalogLoading(false);
+    }
   }
 
   async function authenticate(e) {
@@ -246,7 +274,7 @@ export default function App() {
         </div>
       </section>}
 
-      {page === "learning" && <LearningPage catalog={catalog} skill={skill} setSkill={k => {setSkill(k);setQuizAnswers({});setQuizResult(null);}} headers={headers} quizAnswers={quizAnswers} setQuizAnswers={setQuizAnswers} quizResult={quizResult} submitQuiz={submitQuiz} completeLesson={completeLesson}/>}
+      {page === "learning" && <LearningPage catalog={catalog} catalogLoading={catalogLoading} catalogError={catalogError} reloadCatalog={loadCatalog} skill={skill} setSkill={k => {setSkill(k);setQuizAnswers({});setQuizResult(null);}} headers={headers} quizAnswers={quizAnswers} setQuizAnswers={setQuizAnswers} quizResult={quizResult} submitQuiz={submitQuiz} completeLesson={completeLesson}/>}
       {page === "interview" && <section className="panel interview">
         <div className="row-between"><div><h3>Practice interview</h3><p className="muted">Listen to each question and answer by speaking or typing.</p></div><Volume2/></div>
         <div className="tabs"><button className={category === "HR" ? "active" : ""} onClick={() => {setCategory("HR");setQIndex(0);setAnswer("");setInterviewResult(null);}}>HR Interview</button><button className={category === "Technical" ? "active" : ""} onClick={() => {setCategory("Technical");setQIndex(0);setAnswer("");setInterviewResult(null);}}>Technical Interview</button></div>
@@ -278,11 +306,79 @@ function ResumeResults({result}) {
 function SkillPills({items,empty="No skills identified."}) {
   return items.length ? <div className="pills">{items.map(item=><span key={item}>{item}</span>)}</div> : <p className="muted">{empty}</p>;
 }
-function LearningPage({catalog,skill,setSkill,headers,quizAnswers,setQuizAnswers,quizResult,submitQuiz,completeLesson}) {
-  const [data,setData] = useState(null), [err,setErr] = useState("");
-  useEffect(() => { setData(null);setErr("");axios.get(`${API}/learning/skill/${encodeURIComponent(skill)}`).then(r=>setData(r.data)).catch(e=>setErr(e.response?.data?.error || "Could not load lessons")); },[skill]);
-  return <section className="panel"><h3>Choose a skill to learn</h3><div className="skill-grid">{catalog.map(item=><button key={item.skill} className={skill===item.skill?"skill active":"skill"} onClick={()=>setSkill(item.skill)}><b>{item.skill.toUpperCase()}</b><small>{item.description}</small><span>{item.lesson_count} lessons</span></button>)}</div>
-    {err && <p className="error">{err}</p>}{!data && !err && <p>Loading lessons...</p>}
-    {data && <div className="learning-content"><h3>{data.skill.toUpperCase()} learning path</h3><p>{data.description}</p><div className="lesson-list">{data.lessons.map(l=><article className="lesson" key={l.id}><h4>{l.title}</h4><p>{l.content}</p><pre>{l.example}</pre><button className="secondary" onClick={()=>completeLesson(l.id)}><CheckCircle size={16}/> Mark completed</button></article>)}</div><h3>Video resources</h3>{data.videos.map(v=><p key={v.url}><a href={v.url} target="_blank" rel="noreferrer">{v.title} ↗</a></p>)}<h3>Knowledge quiz</h3>{data.quiz.map((q,i)=><div className="quiz-q" key={i}><b>{i+1}. {q.question}</b>{q.options.map((opt,j)=><label className="option" key={j}><input type="radio" name={`q${i}`} checked={Number(quizAnswers[i])===j} onChange={()=>setQuizAnswers(a=>({...a,[i]:j}))}/>{opt}</label>)}</div>)}<button className="primary" onClick={()=>submitQuiz(data)}>Submit quiz</button>{quizResult&&<div className="quiz-result"><b>Score: {quizResult.score}/{quizResult.total} ({quizResult.percentage}%)</b>{quizResult.details.map((d,i)=><p key={i}>{d.correct?"✓":"✗"} {d.question}<br/><small>Correct answer: {d.correct_answer}. {d.explanation}</small></p>)}</div>}</div>}
+function LearningPage({catalog,catalogLoading,catalogError,reloadCatalog,skill,setSkill,headers,quizAnswers,setQuizAnswers,quizResult,submitQuiz,completeLesson}) {
+  const [data,setData] = useState(null), [err,setErr] = useState(""), [loading,setLoading] = useState(true);
+  const [retryCount,setRetryCount] = useState(0);
+
+  useEffect(() => {
+    let cancelled = false;
+    async function fetchLessons() {
+      setData(null);
+      setErr("");
+      setLoading(true);
+      try {
+        const r = await getWithRetry(
+          `${API}/learning/skill/${encodeURIComponent(skill)}`,
+          { headers }
+        );
+        if (!cancelled) setData(r.data);
+      } catch (e) {
+        if (!cancelled) {
+          setErr(e.response?.data?.error || "Could not load lessons. Please try again.");
+        }
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    }
+    fetchLessons();
+    return () => { cancelled = true; };
+  }, [skill, headers, retryCount]);
+
+  function retryLessons() {
+    setRetryCount(value => value + 1);
+  }
+
+  return <section className="panel">
+    <h3>Choose a skill to learn</h3>
+    <div className="skill-grid">
+      {catalog.map(item => <button key={item.skill}
+        className={skill === item.skill ? "skill active" : "skill"}
+        onClick={() => setSkill(item.skill)}>
+        <b>{item.skill.toUpperCase()}</b>
+        <small>{item.description}</small>
+        <span>{item.lesson_count} lessons</span>
+      </button>)}
+    </div>
+
+    {catalogLoading && catalog.length === 0 && <p>Connecting to learning service...</p>}
+    {catalogError && <div className="error">{catalogError} <button type="button" className="secondary" onClick={reloadCatalog}>Retry catalog</button></div>}
+    {catalog.length === 0 && !catalogLoading && !catalogError && <p className="muted">No learning skills are available yet.</p>}
+    {loading && <p>Loading {skill.toUpperCase()} lessons... The service may take a little time to wake up.</p>}
+    {err && <div className="error">{err} <button type="button" className="secondary" onClick={retryLessons}>Retry lessons</button></div>}
+
+    {data && <div className="learning-content">
+      <h3>{data.skill.toUpperCase()} learning path</h3>
+      <p>{data.description}</p>
+      <div className="lesson-list">
+        {(data.lessons || []).map(l => <article className="lesson" key={l.id}>
+          <h4>{l.title}</h4><p>{l.content}</p><pre>{l.example}</pre>
+          <button className="secondary" onClick={() => completeLesson(l.id)}><CheckCircle size={16}/> Mark completed</button>
+        </article>)}
+      </div>
+      <h3>Video resources</h3>
+      {(data.videos || []).map(v => <p key={v.url}><a href={v.url} target="_blank" rel="noreferrer">{v.title} ↗</a></p>)}
+      <h3>Knowledge quiz</h3>
+      {(data.quiz || []).map((q, i) => <div className="quiz-q" key={i}>
+        <b>{i + 1}. {q.question}</b>
+        {(q.options || []).map((opt, j) => <label className="option" key={j}>
+          <input type="radio" name={`q${i}`} checked={Number(quizAnswers[i]) === j} onChange={() => setQuizAnswers(a => ({...a, [i]: j}))}/>{opt}
+        </label>)}
+      </div>)}
+      <button className="primary" onClick={() => submitQuiz(data)}>Submit quiz</button>
+      {quizResult && <div className="quiz-result">
+        <b>Score: {quizResult.score}/{quizResult.total} ({quizResult.percentage}%)</b>
+        {(quizResult.details || []).map((d, i) => <p key={i}>{d.correct ? "✓" : "✗"} {d.question}<br/><small>Correct answer: {d.correct_answer}. {d.explanation}</small></p>)}
+      </div>}
+    </div>}
   </section>;
 }
