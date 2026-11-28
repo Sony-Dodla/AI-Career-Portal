@@ -9,7 +9,14 @@ router.get("/catalog", async (_req, res) => {
   try {
     const response = await axios.get(`${AI_URL}/learning/catalog`);
     res.json(response.data);
-  } catch (error) {
+    } catch (error) {
+    console.error("Learning catalog proxy failed:", {
+      message: error.message,
+      code: error.code,
+      status: error.response?.status,
+      url: `${AI_URL}/learning/catalog`
+    });
+
     res.status(502).json({ error: "Learning service unavailable" });
   }
 });
