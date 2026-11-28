@@ -7,7 +7,7 @@ import {
 } from "lucide-react";
 import "./App.css";
 
-const API = "http://localhost:5000/api";
+const API = "https://ai-career-portal-backend.onrender.com/api";
 const HR = [
   "Tell me about yourself.",
   "Why do you want to join our company?",
